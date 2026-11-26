@@ -99,7 +99,7 @@ There's one more problem with this approach: how do we store all these indexes w
 
 In our previous example, we only had four used indexes. That's easy enough to store, but what happens when a wallet has thousands of revealed and used addresses? Storing every derivation index as a plain integer could make our metadata unnecessarily large.
 
-Fortunately, both `revealed_spk[]` and `used_spk[]` are sorted sequences of integers. We can take advantage of that to represent them more efficiently.
+Fortunately, both `revealed_spk[]` and `used_spk[]` can be represented as sorted sequences of integers. We can take advantage of that to represent them more efficiently.
 
 One of the encoding techniques I've been exploring is **Elias–Fano**, which is designed to represent monotonically increasing integer sequences in a compact way, especially when the values are sparsely distributed.
 
@@ -183,10 +183,9 @@ That's something worth exploring later. For now, let's see if the idea actually 
 
 It's one thing to describe SPK metadata on paper. It's another thing to make a real wallet use it without doing all the work we're trying to avoid in the first place.
 
-For this research, I'm using [BDK](https://bitcoindevkit.org/) as the first reference implementation, with experimental changes in both `bdk` and `bdk_wallet`.
+For this research, I'm using [BDK](https://bitcoindevkit.org/) as the first reference implementation, with experimental changes in both [`bdk`](https://github.com/yanfsb/bdk/tree/research/sparse-keychain-restoration) and [`bdk_wallet`](https://github.com/yanfsb/bdk_wallet/tree/research/spk-benchmark-v2).
 
-The first challenge wasn't actually encoding the metadata.
-It was understanding how BDK handles derivation indexes internally, and what happens when we try to restore a wallet with a large derivation frontier.
+The first challenge wasn't actually encoding the metadata. It was understanding how BDK handles derivation indexes internally, and what happens when we try to restore a wallet with a large derivation frontier.
 
 ### The problem with KeychainTxOutIndex
 
@@ -196,11 +195,15 @@ One of the things it tracks is `last_revealed`, the highest derivation index rev
 
 The problem is that, in the traditional restoration path, this logical state is closely tied to the physical materialization of SPKs.
 
-For example, when we use `reveal_to_target()` to restore a frontier of 50,000, the indexer materializes the intermediate SPKs up to that index, along with its configured lookahead. But do we actually need to materialize every single one of them just to restore the wallet's previous derivation state?
+For example, when we use `reveal_to_target()` to restore a frontier of 50,000, the indexer materializes the intermediate SPKs up to that index, along with its configured lookahead.
+
+But do we actually need to materialize every single one of them just to restore the wallet's previous derivation state?
 
 Not necessarily.
 
-A wallet knowing that it has revealed 50,000 indexes doesn't mean it needs all 50,001 corresponding scripts materialized in memory immediately. This distinction became the starting point of our experimental changes.
+A wallet knowing that it has revealed 50,000 indexes doesn't mean it needs all 50,001 corresponding scripts materialized in memory immediately.
+
+This distinction became the starting point of our experimental changes.
 
 ### Sparse keychain restoration
 
@@ -216,8 +219,7 @@ sparse_restored: BTreeSet<DescriptorId>,
 known_used: BTreeMap<DescriptorId, BTreeSet<u32>>,
 ```
 
-The `sparse_restored` marker is particularly important.
-It allows the indexer to distinguish an ordinary persisted wallet state from an explicit sparse snapshot, even when there are no known-used indexes.
+The `sparse_restored` marker is particularly important. It allows the indexer to distinguish an ordinary persisted wallet state from an explicit sparse snapshot, even when there are no known-used indexes.
 
 We also introduced `restore_keychain_state()`, which lets us restore the frontier and the known-used indexes without filling every gap between them.
 
@@ -275,13 +277,31 @@ pub struct SpkMetadata {
 }
 ```
 
-You might notice that `revealed_spk[]` isn't represented explicitly here.
+You might have noticed something missing from our `SpkMetadata` implementation: `revealed_spk[]`.
 
-That's because BDK's revealed indexes are logically contiguous. We can reconstruct that set from `last_revealed`, although we shouldn't assume the same behavior for every wallet implementation. Our broader research model still keeps `revealed_spk[]` as a separate concept.
+This is intentional, at least for now.
+
+In BDK, revealed indexes are logically contiguous. If `last_revealed` is 999, we already know that every index from 0 through 999 is considered revealed. Storing that entire sequence would be redundant.
+
+But that's a BDK-specific assumption, and we're not trying to design metadata that only works with BDK.
+
+Other wallet implementations might support non-contiguous revealed indexes. Consider a wallet with the following state:
+
+```text
+last_revealed = 999
+revealed_spk  = [0, 4, 39, 250, 900, 999]
+used_spk      = [4, 250, 900]
+```
+
+Here, knowing `last_revealed` alone wouldn't tell us which indexes were actually revealed. We would lose information necessary to reconstruct the wallet's previous state.
+
+That's why our broader research model still includes `revealed_spk[]` as a separate field.
+
+There's also another distinction worth remembering: an SPK can be logically revealed without being materialized in the indexer. That's exactly what our sparse restoration experiment is exploring.
 
 At the wallet level, we now have two different approaches to applying metadata.
 
-The original `apply_spk_metadata()` uses the ordinary address revelation path, which can materialize the entire range up to `last_revealed`.
+The original experimental `apply_spk_metadata()` uses the ordinary address revelation path, which can materialize the entire range up to `last_revealed`.
 
 The experimental `apply_spk_metadata_sparse()` instead calls our new indexer API:
 
@@ -307,13 +327,17 @@ Well, not so fast.
 
 There's an important detail in the implementation: existing APIs such as `revealed_keychain_spks()` still preserve their logical meaning. They represent the entire revealed range, even when some SPKs haven't been materialized yet.
 
-If an operation explicitly iterates through that complete range, the missing scripts can still be derived lazily. So we might avoid materializing thousands of SPKs during restoration, only to derive them later during another operation.
+If an operation explicitly iterates through that complete range, the missing scripts can still be derived lazily.
+
+So we might avoid materializing thousands of SPKs during restoration, only to derive them later during another operation.
 
 There's also the question of synchronization. Requesting only the known-used SPKs from a metadata snapshot is not equivalent to discovering every possible payment. An address that was unused when the metadata was exported could have received funds afterward.
 
 We still need a discovery strategy for that case.
 
-So the question isn't simply whether sparse restoration can materialize fewer SPKs. We've already implemented a path that does that. The interesting question is whether this approach reduces the overall work required to restore and synchronize a wallet, without changing the behavior we expect from it.
+So the question isn't simply whether sparse restoration can materialize fewer SPKs. We've already implemented a path that does that.
+
+The interesting question is whether this approach reduces the overall work required to restore and synchronize a wallet, without changing the behavior we expect from it.
 
 And that's what we're trying to measure.
 
