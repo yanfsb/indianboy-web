@@ -7,6 +7,7 @@ use std::{
     hash::{Hash, Hasher},
     io::Cursor,
     path::Path,
+    process::Command,
 };
 use syntect::{
     easy::HighlightLines,
@@ -110,9 +111,11 @@ fn main() -> Result<()> {
         }
     }
     posts.sort_by(|a, b| b.meta.published_at.cmp(&a.meta.published_at));
+    generate_missing_og_images(&root, &posts)?;
 
     let asset_source = root.join("assets");
     copy_dir(&asset_source, &output.join("assets"))?;
+    copy_dir(&root.join("build/generated-og"), &output.join("assets/og"))?;
     fs::copy(asset_source.join("_headers"), output.join("_headers"))?;
     fs::remove_file(output.join("assets/_headers"))?;
     fs::write(
@@ -140,6 +143,210 @@ fn main() -> Result<()> {
 
     println!("built {} post(s) into {}", posts.len(), output.display());
     Ok(())
+}
+
+struct OgFonts {
+    serif: String,
+    serif_bold: String,
+    mono: String,
+}
+
+fn generate_missing_og_images(root: &Path, posts: &[Post]) -> Result<()> {
+    let generated_dir = root.join("build/generated-og");
+    if generated_dir.exists() {
+        fs::remove_dir_all(&generated_dir).context("remove generated OG images")?;
+    }
+    fs::create_dir_all(&generated_dir).context("create generated OG image directory")?;
+
+    let og_source = root.join("assets/og");
+    let missing = posts
+        .iter()
+        .filter(|post| !og_source.join(format!("{}.png", post.slug)).is_file())
+        .collect::<Vec<_>>();
+    if missing.is_empty() {
+        return Ok(());
+    }
+
+    let template = og_source.join("home.png");
+    if !template.is_file() {
+        anyhow::bail!("missing OG card template: {}", template.display());
+    }
+    let fonts = og_fonts()?;
+    let imagemagick = imagemagick_binary()?;
+
+    for post in &missing {
+        let title = magick_text(&wrap_og_text(&post.meta.title, 29, 2));
+        let description = magick_text(&wrap_og_text(post_description(post), 66, 3));
+        let tags = magick_text(&wrap_og_text(
+            &post
+                .meta
+                .tags
+                .iter()
+                .map(|tag| format!("#{tag}"))
+                .collect::<Vec<_>>()
+                .join("  "),
+            70,
+            2,
+        ));
+        let destination = generated_dir.join(format!("{}.png", post.slug));
+        let mut command = Command::new(&imagemagick);
+        command
+            .arg(&template)
+            .args(["-fill", "#161614", "-draw", "rectangle 105,72 1095,537"])
+            .args([
+                "-font",
+                &fonts.mono,
+                "-pointsize",
+                "18",
+                "-fill",
+                "#B0A698",
+                "-annotate",
+                "+125+112",
+                " INDIANBOY.SH / WRITING",
+            ])
+            .args([
+                "-font",
+                &fonts.serif_bold,
+                "-pointsize",
+                "48",
+                "-fill",
+                "#EDE8DD",
+                "-annotate",
+                "+125+205",
+                &title,
+            ]);
+        if !description.trim().is_empty() {
+            command.args([
+                "-font",
+                &fonts.serif,
+                "-pointsize",
+                "22",
+                "-fill",
+                "#B0A698",
+                "-annotate",
+                "+125+365",
+                &description,
+            ]);
+        }
+        if !tags.trim().is_empty() {
+            command.args([
+                "-font",
+                &fonts.mono,
+                "-pointsize",
+                "17",
+                "-fill",
+                "#E6A177",
+                "-annotate",
+                "+125+493",
+                &tags,
+            ]);
+        }
+        let output = command
+            .args(["-strip"])
+            .arg(&destination)
+            .output()
+            .context("run ImageMagick to generate an OG card")?;
+        if !output.status.success() {
+            anyhow::bail!(
+                "OG image generation failed for {}: {}",
+                post.slug,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+    }
+
+    println!("generated {} post OG image(s)", missing.len());
+    Ok(())
+}
+
+fn imagemagick_binary() -> Result<String> {
+    for candidate in ["magick", "convert"] {
+        if Command::new(candidate)
+            .arg("-version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            return Ok(candidate.to_owned());
+        }
+    }
+    anyhow::bail!("ImageMagick is required; install ImageMagick 7 (magick) or 6 (convert)")
+}
+
+fn og_fonts() -> Result<OgFonts> {
+    let defaults = if cfg!(target_os = "macos") {
+        [
+            "/System/Library/Fonts/Supplemental/Georgia.ttf",
+            "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
+            "/System/Library/Fonts/Menlo.ttc",
+        ]
+    } else {
+        [
+            "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf",
+        ]
+    };
+    let resolve = |variable: &str, default: &str| -> Result<String> {
+        if let Ok(font) = env::var(variable) {
+            if !font.trim().is_empty() {
+                return Ok(font);
+            }
+        }
+        if Path::new(default).is_file() {
+            return Ok(default.to_owned());
+        }
+        anyhow::bail!(
+            "OG font not found at {default}; install the documented font package or set {variable}"
+        )
+    };
+    Ok(OgFonts {
+        serif: resolve("OG_FONT_SERIF", defaults[0])?,
+        serif_bold: resolve("OG_FONT_SERIF_BOLD", defaults[1])?,
+        mono: resolve("OG_FONT_MONO", defaults[2])?,
+    })
+}
+
+fn wrap_og_text(text: &str, max_chars: usize, max_lines: usize) -> String {
+    if max_chars == 0 || max_lines == 0 {
+        return String::new();
+    }
+
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let chars = word.chars().collect::<Vec<_>>();
+        for chunk in chars.chunks(max_chars) {
+            let part = chunk.iter().collect::<String>();
+            let separator = usize::from(!current.is_empty());
+            if current.chars().count() + separator + part.chars().count() > max_chars {
+                lines.push(std::mem::take(&mut current));
+            }
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(&part);
+            if chunk.len() < chars.len() {
+                lines.push(std::mem::take(&mut current));
+            }
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        if let Some(last) = lines.last_mut() {
+            while last.chars().count() >= max_chars {
+                last.pop();
+            }
+            last.push('…');
+        }
+    }
+    lines.join("\n")
+}
+
+fn magick_text(text: &str) -> String {
+    format!(" {}", text.replace('\\', "\\\\").replace('%', "%%"))
 }
 
 fn parse_post(path: &Path) -> Result<Post> {
@@ -668,15 +875,18 @@ fn asset_version() -> String {
     include_bytes!("../../../assets/css/site.css").hash(&mut hasher);
     include_bytes!("../../../assets/js/site.js").hash(&mut hasher);
 
-    if let Ok(entries) = fs::read_dir("assets/og") {
-        let mut images = entries
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path())
-            .collect::<Vec<_>>();
-        images.sort();
-        for image in images {
-            if let Ok(bytes) = fs::read(image) {
-                bytes.hash(&mut hasher);
+    for directory in ["assets/og", "build/generated-og"] {
+        if let Ok(entries) = fs::read_dir(directory) {
+            let mut images = entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path())
+                .collect::<Vec<_>>();
+            images.sort();
+            for image in images {
+                if let Ok(bytes) = fs::read(&image) {
+                    image.file_name().hash(&mut hasher);
+                    bytes.hash(&mut hasher);
+                }
             }
         }
     }
@@ -866,6 +1076,55 @@ fn escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wraps_og_text_and_truncates_to_the_card_height() {
+        assert_eq!(wrap_og_text("one two three", 7, 2), "one two\nthree");
+        assert_eq!(wrap_og_text("one two three four", 7, 2), "one two\nthree…");
+        assert_eq!(
+            wrap_og_text("extraordinarilylong", 5, 3),
+            "extra\nordin\naril…"
+        );
+        assert_eq!(wrap_og_text("", 7, 2), "");
+    }
+
+    #[test]
+    fn generates_unique_og_cards_for_posts_without_custom_art() {
+        let root = env::temp_dir().join(format!("indianboy-og-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let og_dir = root.join("assets/og");
+        fs::create_dir_all(&og_dir).expect("create test OG source directory");
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/og/home.png"),
+            og_dir.join("home.png"),
+        )
+        .expect("copy OG template");
+        let post = Post {
+            slug: "generated-test".to_owned(),
+            meta: Frontmatter {
+                title: "A generated post card".to_owned(),
+                description: Some("A summary made for social previews.".to_owned()),
+                published_at: "2026-01-01".to_owned(),
+                tags: vec!["rust".to_owned(), "testing".to_owned()],
+                author: None,
+                summary: None,
+            },
+            html: String::new(),
+            toc: String::new(),
+            reading_time: 1,
+        };
+
+        generate_missing_og_images(&root, &[post]).expect("generate the post OG card");
+        let generated = root.join("build/generated-og/generated-test.png");
+        assert!(generated.is_file());
+        assert!(!og_dir.join("generated-test.png").exists());
+        let image = fs::read(&generated).expect("read generated image");
+        assert!(image.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let width = u32::from_be_bytes(image[16..20].try_into().expect("PNG width bytes"));
+        let height = u32::from_be_bytes(image[20..24].try_into().expect("PNG height bytes"));
+        assert_eq!((width, height), (1200, 630));
+        fs::remove_dir_all(root).expect("remove temporary test directory");
+    }
 
     #[test]
     fn uses_the_canonical_giscus_repository() {
