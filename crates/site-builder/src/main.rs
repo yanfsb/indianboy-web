@@ -273,30 +273,40 @@ fn imagemagick_binary() -> Result<String> {
 }
 
 fn og_fonts() -> Result<OgFonts> {
-    let defaults = if cfg!(target_os = "macos") {
+    let defaults: [&[&str]; 3] = if cfg!(target_os = "macos") {
         [
-            "/System/Library/Fonts/Supplemental/Georgia.ttf",
-            "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
-            "/System/Library/Fonts/Menlo.ttc",
+            &["/System/Library/Fonts/Supplemental/Georgia.ttf"],
+            &["/System/Library/Fonts/Supplemental/Georgia Bold.ttf"],
+            &["/System/Library/Fonts/Menlo.ttc"],
         ]
     } else {
         [
-            "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
-            "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf",
+            &[
+                "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+                "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
+            ],
+            &[
+                "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf",
+            ],
+            &[
+                "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+                "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf",
+            ],
         ]
     };
-    let resolve = |variable: &str, default: &str| -> Result<String> {
+    let resolve = |variable: &str, candidates: &[&str]| -> Result<String> {
         if let Ok(font) = env::var(variable) {
             if !font.trim().is_empty() {
                 return Ok(font);
             }
         }
-        if Path::new(default).is_file() {
-            return Ok(default.to_owned());
+        if let Some(font) = candidates.iter().find(|font| Path::new(font).is_file()) {
+            return Ok((*font).to_owned());
         }
         anyhow::bail!(
-            "OG font not found at {default}; install the documented font package or set {variable}"
+            "OG font not found at {}; install the documented font package or set {variable}",
+            candidates.join(" or ")
         )
     };
     Ok(OgFonts {
