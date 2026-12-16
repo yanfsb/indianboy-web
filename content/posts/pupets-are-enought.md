@@ -1,10 +1,10 @@
 ---
 title: "Puppets Are Enough"
-description: "What happens to what a person is worth when a machine produces more than they do?"
+description: "Is that the end state of humanity? Being slaves to our governments and letting puppets build the future for us?"
 publishedAt: "2026-12-15"
 tags: ["philosophy", "bitcoin", "money", "opinion", "AI"]
 author: "Yan Fernandes"
-summary: "What happens to what a person is worth when a machine produces more than they do?"
+summary: "Bitcoin solves this btw"
 ---
 
 ## Homunculi and Puppets
@@ -67,13 +67,21 @@ Whoever issues the money is whoever pays you. Whoever pays you can cut you off. 
 
 ## What's mine
 
-My body is mine. What I make with it is mine. What I save from it is mine. That's not a radical idea. It's in the Universal Declaration of Human Rights. [[note: Article 17: "No one shall be arbitrarily deprived of his property." Locke got there in 1689, and Spooner put it more bluntly in 1870: money in the hands of a government is "a sword which will be used against himself."]]
+My body is mine.
+My thoughts are mine.
+If I can dice what is valuable for me, i can decide which money I use to trade with a person who has something I want.
+If I can decide which money I use, I can decide which money is mine.
 
-Issuance is its own discussion. A government can defend the freedom to issue money to respond to a crisis. I want the freedom to keep part of my savings in money whose issuance rules I can verify. That means accepting a different risk. The price of BTC in reais can drop the exact week rent is due. I still think it's up to me to decide what risk to take with my own savings.
+What I make with it is mine. What I save from it is mine. That's not a radical idea.
+It's in the Universal Declaration of Human Rights. [[note: Article 17: "No one shall be arbitrarily deprived of his property." Locke got there in 1689, and Spooner put it more bluntly in 1870: money in the hands of a government is "a sword which will be used against himself."]]
 
-Cash already gives us part of that freedom. I can pay someone in hand and walk away. The question is how to bring that to a payment over the internet, including when the person getting paid is on the other side of a border.
+Issuance is its own discussion.
 
-That's the problem Satoshi was solving in 2008. He never wrote about Collor, but 1990 is exactly the kind of breach he meant. [[note: "The central bank must be trusted not to debase the currency, but the history of fiat currencies is full of breaches of that trust." ([P2P Foundation, 2009](https://satoshi.nakamotoinstitute.org/posts/p2pfoundation/1/))]]
+A government can defend the freedom to issue money to respond to a crisis. I want the freedom to keep part of my savings in money whose issuance rules I can verify. That means accepting a different risk.
+
+Cash already gives us part of that "freedom" [[note: You still gonna need to handle inflation tho]]. I can pay someone in hand and walk away. The question is how to bring that to a payment over the internet, including when the person getting paid is on the other side of a border.
+
+That's the problem Satoshi was solving in 2008. He never wrote about Collor, but 1990 is exactly the kind of breach he meant. [[note: "The central bank must be trusted not to debase the currency, but the history of fiat currencies is full of breaches of that trust." ([P2P Foundation, 2009](https://satoshi.nakamotoinstitute.org/posts/p2pfoundation/1/)]]
 
 ## So
 
