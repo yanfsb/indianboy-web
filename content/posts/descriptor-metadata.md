@@ -1,5 +1,5 @@
 ---
-title: "[Draft] Descriptor metadata"
+title: "Descriptor metadata"
 description: "Solving the descriptor wallets stop-gap loading problems with an metadata approach"
 publishedAt: "2026-10-22"
 tags: ["bitcoin", "wallets", "encoding"]
